@@ -1,0 +1,5 @@
+column,purpose,available
+Profit,nhãn lỗ/lãi,True
+Discount,yếu tố khuyến mãi,True
+Quantity,số lượng,True
+Returns,trả hàng (RQ gốc),False

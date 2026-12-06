@@ -1,0 +1,8 @@
+variable,known_at_planning,note
+"Category, Sub-Category",Có,Thuộc tính sản phẩm
+"Quantity, UnitListPrice",Có,Kế hoạch đơn hàng
+Discount (dự kiến),Có,Biến quyết định của kế hoạch khuyến mãi
+Sales,Có (dẫn xuất),= UnitListPrice x Quantity x (1 - Discount)
+"Segment, Region, OrderMonth",Có,Biết khi lập kế hoạch bán
+"Ship Mode, ShipDays",Không,Chỉ biết sau khi đặt hàng; chỉ dùng cho RQ1
+"Profit, ProfitMargin, ListMargin",Không (nhãn),Sinh từ Profit; bị cấm trong X

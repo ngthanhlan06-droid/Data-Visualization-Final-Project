@@ -1,0 +1,22 @@
+|--- Discount <= 0.25
+|   |--- Discount <= 0.05
+|   |   |--- SubCat=Tables <= 0.50
+|   |   |   |--- value: [0.02]
+|   |   |--- SubCat=Tables >  0.50
+|   |   |   |--- value: [0.13]
+|   |--- Discount >  0.05
+|   |   |--- SubCat=Storage <= 0.50
+|   |   |   |--- value: [0.10]
+|   |   |--- SubCat=Storage >  0.50
+|   |   |   |--- value: [0.40]
+|--- Discount >  0.25
+|   |--- Discount <= 0.55
+|   |   |--- UnitListPrice <= 407.80
+|   |   |   |--- value: [0.88]
+|   |   |--- UnitListPrice >  407.80
+|   |   |   |--- value: [0.73]
+|   |--- Discount >  0.55
+|   |   |--- UnitListPrice <= 86.15
+|   |   |   |--- value: [0.95]
+|   |   |--- UnitListPrice >  86.15
+|   |   |   |--- value: [0.89]
