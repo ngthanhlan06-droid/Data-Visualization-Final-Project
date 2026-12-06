@@ -1,0 +1,320 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+
+% ---------- helpers ----------
+% Highlighted fill-in marker (search the project for \todo to find every item to fill)
+\newcommand{\todo}[1]{\colorbox{yellow}{\textbf{[#1]}}}
+% Figure macro: uses figures/<name>.pdf (preferred, vector) or figures/<name>.png if present,
+% otherwise draws a labelled placeholder. #1 = file stem, #2 = placeholder height, #3 = target print size.
+\newcommand{\figbox}[3]{%
+  \IfFileExists{figures/#1.pdf}{\includegraphics[width=\linewidth]{figures/#1.pdf}}{%
+  \IfFileExists{figures/#1.png}{\includegraphics[width=\linewidth]{figures/#1.png}}{%
+  \fbox{\parbox[c][#2][c]{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}{\centering\footnotesize\color{red}%
+  FIGURE PLACEHOLDER (#3)\\\texttt{\detokenize{#1}}}}}}}
+\newcommand{\figboxw}[3]{%
+  \IfFileExists{figures/#1.pdf}{\includegraphics[width=\textwidth]{figures/#1.pdf}}{%
+  \IfFileExists{figures/#1.png}{\includegraphics[width=\textwidth]{figures/#1.png}}{%
+  \fbox{\parbox[c][#2][c]{\dimexpr\textwidth-2\fboxsep-2\fboxrule\relax}{\centering\footnotesize\color{red}%
+  FIGURE PLACEHOLDER (#3)\\\texttt{\detokenize{#1}}}}}}}
+
+\begin{document}
+
+\title{Root Cause Analysis of Profitability Erosion in Retail Sales: Discount Depth, Not Model Choice, Appears to Explain Loss-Making Orders}
+
+\author{\IEEEauthorblockN{Nguyen Thanh Lan - 11247307}
+\IEEEauthorblockA{Class AI66A, Faculty of Data Science and Artificial Intelligence\\
+College of Technology, National Economics University, Hanoi, Vietnam\\
+Email: 11247307@st.neu.edu.vn}}
+
+\maketitle
+
+\begin{abstract}
+Discounts are a routine retail lever, but deep discounts can make individual sales unprofitable. Whether loss-making order lines can be identified before sale, and whether a Random Forest adds value over simple rules, remains untested under leakage control and an honest baseline. We analysed 9,994 order lines from the Superstore dataset (2014--2017) with a Random Forest classifier and permutation importance, validating against logistic regression, a decision tree and a margin-lookup rule under order-grouped, cold-start and temporal splits. In total, 18.7\% of lines lost money (\$156,131), concentrated in a few sub-category $\times$ discount cells; the forest reached AUC $0.986 \pm 0.003$, above logistic regression ($+0.0016$) but below the margin rule (0.999), and with the discount withheld it scored 0.877 against 0.847; sub-category discount caps captured 92\% of 2017 losses while forgoing 0.7\% of profit. Discount depth relative to product margin, rather than algorithm choice, appears to determine most losses, so a margin-based guardrail may suffice where margins are known, with the forest more useful when discounts are not.
+\end{abstract}
+
+\begin{IEEEkeywords}
+random forest, permutation importance, profit loss, discount policy, data leakage, data visualisation
+\end{IEEEkeywords}
+
+%==================================================================
+\section{Introduction, Literature Review and Research Questions}\label{sec:intro}
+
+\subsection{Context and Literature}
+A discount that looks harmless on a promotion calendar can turn a sale into a loss, and managers often learn this only from a profit report. Retail studies show that promotions raise unit sales but usually lower retailer profit: in one drugstore chain, deep featured promotions on high-pull brands produced the largest volume gains and the largest profit reductions \cite{ailawadi2006}. Related work asks more broadly whether promotions benefit manufacturers, retailers or both \cite{srinivasan2004}. However, these studies are framed at brand or category level; to our knowledge, screening individual order lines against product margin before sale is not their focus.
+
+The Random Forest \cite{breiman2001} is a standard learner for tabular business data. It averages many decision trees, and averaging reduces the variance of high-variance learners such as trees \cite[ch.~12]{provost2013}. Its importance scores can mislead when predictors are correlated or have many levels \cite{strobl2007}, and permutation on held-out data is the usual correction \cite{altmann2010}. However, an importance ranking describes what a model relies on, not what causes an outcome, and it inherits any flaw in the inputs.
+
+Such flaws include leakage, where a variable carries information that is not available when the decision is made \cite{kaufman2012}, \cite[ch.~2]{provost2013}. A leakage guard is credible only if the pipeline can be shown to detect leakage. Related evidence on model choice is mixed. Very simple rules often perform well against complex models \cite{holte1993}, and interpretable models are argued to be preferable for high-stakes decisions \cite{rudin2019}. A forest can also be approximated by a small surrogate tree to obtain readable rules \cite{craven1996}. However, whether these points hold for retail loss, where margins are partly known in advance, remains an empirical question.
+
+\subsection{Gap and Contribution}
+The gap is a line-level, pre-sale analysis that (i) separates variables known at planning time from outcome-derived ones, (ii) compares the forest with a domain rule rather than only with other learners, and (iii) tests a resulting policy on an unseen year. The contribution is a new empirical finding in a new application domain (Table~\ref{tab:cme}).
+
+\begin{table}[t]
+\caption{Contribution--Method--Evidence Map}\label{tab:cme}
+\centering\footnotesize
+\begin{tabular}{@{}p{3.3cm}p{2.2cm}p{2.3cm}@{}}
+\toprule
+Contribution & Method (Sec.~\ref{sec:method}) & Evidence (Sec.~\ref{sec:results}) \\
+\midrule
+C1. Loss is concentrated in few discount $\times$ sub-category cells & EDA, Pareto ranking & Figs.~\ref{fig:band}--\ref{fig:pareto} \\
+C2. The forest is slightly better than learned baselines, worse than a margin rule & Grouped CV, bootstrap & Table~\ref{tab:cv}, Figs.~\ref{fig:models}\,--\,\ref{fig:ci} \\
+C3. The forest helps most when the discount is withheld & No-discount, cold-start, temporal tests & Table~\ref{tab:settings}, Fig.~\ref{fig:nodisc} \\
+C4. Surrogate rules and caps retain most of the saving on 2017 & Surrogate tree, discount caps & Table~\ref{tab:guard}, Fig.~\ref{fig:rule} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Research Questions}
+\begin{itemize}
+\item \textbf{RQ1.} Which product and promotional factors are most strongly associated with loss-making order lines, and where does the money leak?
+\item \textbf{RQ2.} How accurately can a Random Forest classify loss-making versus profitable order lines before sale, to guide promotion and stock-planning decisions, how does it compare with simple baselines under leakage-free validation, and can it be turned into a discount rule that holds on unseen data?
+\end{itemize}
+The dataset has no returns field, so profit erosion here means order-line loss only.
+
+The paper follows one chain of problems: how large is the loss (P1); where does it sit and what drives it (P2); can a score be trusted (P3); does the forest beat a simple rule (P4); where does it help and fail (P5); can it become a usable rule (P6). Fig.~\ref{fig:arch} summarises the pipeline that answers them.
+
+\begin{figure*}[!t]
+\centering
+\figboxw{fig23_architecture}{6.5cm}{183 mm wide}
+\caption{The forest is built, used and checked in one pipeline. Planning-time inputs are one-hot encoded and passed to a 300-tree Random Forest, whose probabilities feed a threshold decision and an explanation step (permutation importance and a surrogate tree); five validation layers surround the model. Boxes 1--4 are the pipeline stages; the bottom box lists the validation checks.}\label{fig:arch}
+\end{figure*}
+
+
+%==================================================================
+\section{Methodology: Data and Technique}\label{sec:method}
+
+\subsection{Data}\label{sec:data}
+We used the Superstore dataset \cite{ferretti} (licence: CC0: Public Domain). It holds 9,994 order lines from 5,009 orders, 793 customers, 1,862 products, 49 states, 3 categories and 17 sub-categories, dated 2014--2017. All 21 columns are complete, and no line was excluded ($n=9{,}994$ at every step). Fig.~\ref{fig:profile} profiles the data.
+
+\begin{figure*}[!t]
+\centering
+\figboxw{fig00_data_profile}{7.5cm}{183 mm wide}
+\caption{The data are complete (9,994 order lines, no missing values or duplicates), and discount is set at a few fixed levels. \textbf{a}, Order lines by discount level. \textbf{b}, Sales (log$_{10}$ USD). \textbf{c}, Quantity per line. \textbf{d}, Order lines per year and category. \textbf{e}, Order lines by region. $n=9{,}994$ order lines, 2014--2017.}\label{fig:profile}
+\end{figure*}
+
+\subsection{Target, Derived Variables and Leakage Control}\label{sec:target}
+A line is labelled \emph{Loss} when $\mathrm{Profit}<0$ (prevalence 18.7\%). We derived list sales $L=\mathrm{Sales}/(1-\mathrm{Discount})$, unit list price $=L/\mathrm{Quantity}$, cost $=\mathrm{Sales}-\mathrm{Profit}$, and list margin $m=(L-\mathrm{cost})/L$. Since $\mathrm{Sales}=L(1-d)$ and $\mathrm{cost}=L(1-m)$, $\mathrm{Profit}<0$ holds exactly when the discount $d$ exceeds $m$. This identity follows from the definitions, so $m$ is used only to explain the mechanism and never as a predictor. Sales equals unit list price $\times$ Quantity $\times (1-\mathrm{Discount})$, so it also reveals Discount; the no-discount test removes both. Table~\ref{tab:roles} lists variable roles.
+
+\begin{table}[t]
+\caption{Variable Roles}\label{tab:roles}
+\centering\footnotesize
+\begin{tabular}{@{}p{2.1cm}p{3.7cm}p{1.9cm}@{}}
+\toprule
+Role & Variables & Used in \\
+\midrule
+Planning features & Sales, Quantity, Discount (planned), UnitListPrice, OrderMonth, Category, Sub-Category, Segment, Region & All predictive models \\
+Known after ordering & Ship Mode, ShipDays & RQ1 importance only \\
+Outcome-derived & Profit, ProfitMargin, ListMargin & Never predictors \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Technique: Random Forest and Feature Importance}
+\emph{What problem does it solve?} It classifies each line as loss or not and returns a probability. \emph{Why does it fit the RQs?} RQ1 needs a ranking of drivers, and RQ2 needs a pre-sale classifier. Trees can represent thresholds such as a discount cliff and interactions with sub-category without a specified functional form. \emph{What data does it need?} Labelled lines with planning features (Table~\ref{tab:roles}); categorical variables were one-hot encoded.
+
+\emph{How does it work?} A decision tree asks a chain of yes/no questions (is the discount above 25\%? is it Storage?) and ends in a leaf holding a loss probability. A forest grows many trees, each on a bootstrap sample of orders and each limited to a random subset of features at every split, then averages their probabilities (Fig.~\ref{fig:rf}). We used scikit-learn \cite{pedregosa2011}: 300 trees, minimum leaf size 3, seed 42, no class weights (which keeps probabilities interpretable), and no tuning, so that any advantage is not due to search effort.
+
+\emph{What do its outputs mean?} The output is a probability of loss per line. Permutation importance shuffles one column in held-out data and records the fall in AUC (5 repeats per fold); a large fall means the model relies on that column. It measures reliance, not causation.
+
+\begin{figure*}[!t]
+\centering
+\figboxw{fig19_rf_explainer}{6cm}{183 mm wide}
+\caption{A forest turns many tree votes into one loss probability. For a Chairs line with a 30\% discount and a list price of \$51, 26 of 50 trees vote Loss ($P(\mathrm{loss})=0.52$). \textbf{a}--\textbf{c}, three of the 50 trees; \textbf{d}, votes of all 50 trees. The illustration uses three features only.}\label{fig:rf}
+\end{figure*}
+
+\subsection{Baselines and Validation}
+Baselines were a dummy classifier; logistic regression (standardised numerics, one-hot categoricals); a decision tree (depth 5); and \textbf{MarginLookup}, a domain rule that estimates each product's margin from the training fold (sub-category median for unseen products) and flags a line when the planned discount exceeds it.
+
+Lines in one order are correlated, so folds were grouped by Order ID (stratified, five folds, seed 42). Harder tests were cold-start (grouping by Product ID), temporal (train 2014--2016, test 2017) and no-discount. We report AUC, PR-AUC \cite{saito2015}, F1 and the Brier score \cite{brier1950}. AUC differences used 500 bootstrap resamples of orders \cite{efron1993}. As a negative control, we added the outcome-derived ProfitMargin to confirm that the pipeline detects leakage.
+
+\subsection{From Model to Rule}
+A depth-3 regression tree was fitted to the forest's out-of-fold probabilities \cite{craven1996}. Sub-category discount caps were set at quantile $q$ of list margin, with $q$ chosen on 2016 and tested on 2017. Net value in USD is $-(\text{sum of Profit over flagged lines})$, assuming flagged lines are not sold and ignoring demand response; it is therefore an upper bound.
+
+\subsection{Reproducibility}
+Data, code, a README, seed 42 and library versions (scikit-learn 1.9.1, pandas 3.0.5, numpy 2.5.3, matplotlib 3.11.2) are available at \url{https://github.com/ngthanhlan06-droid/Data-Visualization-Final-Project}; \texttt{python run\_all.py} regenerates every figure and table.
+
+%==================================================================
+\section{Results and Visual Evidence}\label{sec:results}
+
+\subsection{Loss and Its Drivers (RQ1)}\label{sec:rq1}
+Loss lines numbered 1,871 and totalled \$156,131, equal to 35\% of positive profit (\$442,528) and 55\% of net profit (\$286,397). Binders, Tables and Machines accounted for 24.7\%, 20.8\% and 19.3\% of the total. Tables, Bookcases and Supplies had negative net profit.
+
+The loss rate was 0\% with no discount, 4.3\% for discounts up to 10\%, 14.0\% for 10--20\%, 91.6\% for 20--30\%, 91.6\% for 30--50\% and 100\% above 50\% (Fig.~\ref{fig:band}).
+
+\begin{figure}[!t]
+\centering
+\figbox{fig02_loss_by_discount}{5.5cm}{89 mm wide}
+\caption{Loss rate jumps from 14.0\% to 91.6\% once the discount exceeds 20\%. Bars show the share of loss-making lines per discount band; $n$ is the number of lines per band ($n=9{,}994$ in total).}\label{fig:band}
+\end{figure}
+
+Loss rates were 17.5--19.3\% across segments and 15.8--19.7\% across ship modes. By region they were Central 31.9\%, East 19.4\%, South 16.0\% and West 9.9\%; mean discounts were 24.0\%, 14.5\%, 14.7\% and 10.9\%. Furniture had a loss rate of 33.7\% and a mean list margin of 26.1\%, against 14.7\% and 38.4\% for Office Supplies.
+
+Within product, list margin was nearly constant: 97.8\% of lines lay within 1 percentage point of their product's mean (1,771 products with two or more lines). Across sub-categories it varied widely (Fig.~\ref{fig:margin}): Binders 47.5\% (SD 1.6 points), Tables 19.6\%, Bookcases 19.3\%, Storage 16.7\%.
+
+\begin{figure}[!t]
+\centering
+\figbox{fig05_list_margin}{7.5cm}{89 mm wide}
+\caption{List margin differs widely by sub-category: Binders lie at 45--50\%, while many Storage, Bookcases and Tables lines lie below the 20\% discount level (dashed line). Each dot is one order line ($n=9{,}994$); list margin is the profit margin at full price.}\label{fig:margin}
+\end{figure}
+
+Ranked by lost dollars, 5 of 29 sub-category $\times$ discount cells accounted for 50\% of the loss, 11 for 80\% and 16 for 90\% (Fig.~\ref{fig:pareto}). The largest were Binders at 80\% discount (\$21,909), Machines at 70\% (\$19,579) and Binders at 70\% (\$16,601). Texas accounted for \$36,813 (24\%).
+
+\begin{figure*}[!t]
+\centering
+\figboxw{fig20_profit_leak_map}{6cm}{183 mm wide}
+\caption{Eleven of 29 sub-category $\times$ discount cells account for 80\% of the loss, and Texas for 24\%. \textbf{a}, Gross loss per cell (bars, USD thousand; 16 largest cells, labelled sub-category @ discount) and cumulative share (line; dotted line = 80\%). \textbf{b}, Top 10 states by gross loss (USD thousand). Total loss \$156,131.}\label{fig:pareto}
+\end{figure*}
+
+\subsection{Model Comparison and Validation (RQ2)}\label{sec:rq2}
+A random row split gave AUC 0.9865 and the order-grouped split 0.9859. Adding ProfitMargin gave AUC 1.000. Table~\ref{tab:cv} and Figs.~\ref{fig:models}--\ref{fig:ci} compare the models. The forest scored highest among learned models on AUC, PR-AUC and Brier score. Bootstrap AUC differences were $+0.0016$ against logistic regression (95\% CI 0.0002 to 0.0030), $+0.0067$ against the tree (0.0042 to 0.0096) and $-0.0127$ against MarginLookup ($-0.0146$ to $-0.0108$).
+
+\begin{table}[t]
+\caption{Five-Fold Grouped Cross-Validation (AUC mean $\pm$ SD; lower Brier is better)}\label{tab:cv}
+\centering\footnotesize
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Model & AUC & PR-AUC & F1 & Brier \\
+\midrule
+Dummy & 0.500 & 0.187 & 0.000 & 0.152 \\
+Logistic regression & $0.985 \pm 0.003$ & 0.945 & 0.833 & 0.0370 \\
+Decision tree & $0.980 \pm 0.005$ & 0.923 & 0.861 & 0.0367 \\
+Random Forest & $0.986 \pm 0.003$ & 0.951 & 0.859 & 0.0353 \\
+MarginLookup & $0.999 \pm 0.001$ & 0.997 & 0.993 & n/a \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\figbox{fig07_model_comparison}{6.5cm}{89 mm wide}
+\caption{The Random Forest, logistic regression and decision tree differ by at most 0.006 in AUC and 0.028 in PR-AUC, and all stay below the margin rule. Dots are the five folds and bars the means (Random Forest highlighted); y-axes are truncated; metrics are AUC, PR-AUC, F1 and recall under order-grouped five-fold cross-validation ($n=9{,}994$).}\label{fig:models}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\figbox{fig10_auc_difference_ci}{4.2cm}{89 mm wide}
+\caption{The Random Forest beats logistic regression and the tree by a small margin (AUC $+0.0016$ and $+0.0067$) and loses to the margin rule ($-0.0127$). Dots are mean AUC differences and bars 95\% bootstrap CIs (500 resamples of $n=5{,}009$ orders); a CI excluding zero marks a detectable difference.}\label{fig:ci}
+\end{figure}
+
+Table~\ref{tab:settings} and Fig.~\ref{fig:nodisc} give the harder settings. With Discount and Sales removed, the forest reached AUC $0.877 \pm 0.014$ (PR-AUC 0.582, Brier 0.106), logistic regression $0.847 \pm 0.011$ (0.537, 0.114) and the tree $0.825 \pm 0.023$. On the 2017 hold-out the forest scored 0.987.
+
+\begin{table}[t]
+\caption{AUC Under Harder Validation Settings}\label{tab:settings}
+\centering\footnotesize
+\begin{tabular}{@{}p{3.3cm}@{\hspace{6pt}}cccc@{}}
+\toprule
+Setting & LogReg & Tree & RF & Lookup \\
+\midrule
+No Discount, no Sales & 0.847 & 0.825 & 0.877 & n/a \\
+Discount in (0, 20\%] & 0.881 & 0.891 & 0.915 & 0.956 \\
+Unseen products & 0.984 & 0.981 & 0.982 & 0.977 \\
+Test 2017, train $\le$ 2016 & 0.985 & 0.981 & 0.987 & 0.999 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\figbox{fig11_discount_dependence}{6.5cm}{89 mm wide}
+\caption{Without Discount and Sales the Random Forest keeps the highest AUC among learned models (0.877 versus 0.847 for logistic regression and 0.825 for the tree). \textbf{a}, AUC with and without Discount and Sales (five-fold grouped CV). \textbf{b}, AUC for discounts in (0\%, 20\%] ($n=3{,}803$ lines, 14\% loss); the margin rule scores 0.956.}\label{fig:nodisc}
+\end{figure}
+
+Permutation importance (Fig.~\ref{fig:imp}), as AUC drop: Discount 0.236, Sub-Category 0.036, Category 0.008, UnitListPrice 0.008, Sales 0.003, Region 0.0008. Quantity, Segment, OrderMonth, Ship Mode and ShipDays were within $\pm 0.0002$ of zero.
+
+\begin{figure}[!t]
+\centering
+\figbox{fig13_permutation_importance}{6.5cm}{89 mm wide}
+\caption{Discount dominates permutation importance (AUC drop 0.236), followed by Sub-Category (0.036). Bars show the mean drop in ROC-AUC when one feature is shuffled in held-out data; error bars are SD over five folds ($n=9{,}994$ lines).}\label{fig:imp}
+\end{figure}
+
+At threshold 0.5 the forest gave 1,468 true positives, 403 false negatives, 80 false positives and 8,043 true negatives (precision 94.8\%, recall 78.5\%). The false negatives totalled \$14,126 (9\% of loss) and lay at a mean absolute distance of 10.6 points between discount and margin, against 22.8 for true positives. Accessories (90 of 91 loss lines), Supplies (32 of 33), Fasteners (12 of 12) and Storage (88 of 161) had the highest miss counts.
+
+\subsection{From Model to Rule (RQ2)}\label{sec:rule}
+\begin{figure*}[!t]
+\centering
+\figboxw{fig21_fig22_surrogate_guardrail}{9cm}{183 mm wide}
+\caption{Sub-category discount caps capture 92\% of 2017 loss while forgoing 0.7\% of profit, close to the Random Forest (92\%, 0.4\%). \textbf{a}, Depth-3 surrogate tree of the forest (leaf: number of lines and mean predicted $P(\mathrm{loss})$). \textbf{b}, Share of 2017 gross loss captured by a flat 20\% cap, sub-category caps and the forest at $p\ge 0.5$, with profit forgone. \textbf{c}, Maximum discount per sub-category learned on 2014--2016 ($q=0.5$); dashed line = 20\%.}\label{fig:rule}
+\end{figure*}
+
+At threshold 0.40 the forest flagged 17.5\% of lines, captured 95.2\% of loss, forwent 0.8\% of positive profit and gave a net +\$145,123; at 0.05 it flagged 39\% and gave $-$\$10,959. A flat 20\% cap gave +\$135,376 on the full data. The depth-3 surrogate tree matched the forest with $R^2=0.91$: below 25\% discount predicted risk was 0.02--0.13 (Storage above 5\%: 0.40); above 25\% it was 0.73--0.95. Caps learned on 2014--2016 ranged from 19\% (Storage) and 20\% (Bookcases) to 48\% (Binders, Paper). Table~\ref{tab:guard} gives the 2017 test.
+
+\begin{table}[!htbp]
+\caption{Guardrail Rules on 2017 Lines. Captured: share of loss; forgone: share of positive profit; net value is an upper bound}\label{tab:guard}
+\centering\footnotesize
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Rule & Flagged & Captured & Forgone & Net USD \\
+\midrule
+Flat cap 20\% & 13.7\% & 89.3\% & 0.34\% & 47,570 \\
+Sub-category caps & 16.8\% & 92.2\% & 0.69\% & 48,613 \\
+RF, $p\ge 0.5$ & 15.4\% & 91.9\% & 0.39\% & 48,926 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%==================================================================
+\section{Discussion and Conclusion}\label{sec:disc}
+
+\subsection{Interpretation}
+\begin{table}[!htbp]
+\caption{Strength--Weakness Matrix (Values from Tables~\ref{tab:cv} and~\ref{tab:settings})}\label{tab:matrix}
+\centering\footnotesize
+\begin{tabular}{@{}p{3.05cm}@{\hspace{2pt}}cccc@{}}
+\toprule
+Criterion & LogReg & Tree & RF & Lookup \\
+\midrule
+AUC, discount known & 0.985 & 0.980 & 0.986 & 0.999 \\
+Brier (lower is better) & 0.0370 & 0.0367 & 0.0353 & n/a \\
+AUC, discount withheld & 0.847 & 0.825 & 0.877 & n/a \\
+AUC, unseen products & 0.984 & 0.981 & 0.982 & 0.977 \\
+Auditability & weights & rules & importance & rule \\
+Needs product history & no & no & no & yes \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Mechanism.} Loss concentrated where discount exceeded product margin (Figs.~\ref{fig:band}--\ref{fig:pareto}), and margins were stable within product (Section~\ref{sec:rq1}), which is why a lookup could predict loss almost perfectly (Table~\ref{tab:cv}). This direction agrees with evidence that deep promotions often reduce retailer profit \cite{ailawadi2006}. The caps follow directly: they bound discounts below each sub-category's margin, and the flat 20\% cap already captured 89\% of 2017 losses (Table~\ref{tab:guard}). The gain from sub-category caps was small (\$1,043, about 2\%) and concentrated in Storage, Bookcases and Tables, whose margins sit below 20\%.
+
+\textbf{Model choice.} The forest did not beat the domain rule ($-0.0127$ AUC), which echoes the finding that simple rules perform well \cite{holte1993} and the case for interpretable models \cite{rudin2019}. The forest led when the discount was unknown (Table~\ref{tab:settings}), which is when the lookup cannot operate, and had the best Brier score among learned models (Table~\ref{tab:cv}). The forest's edge over logistic regression was statistically detectable but small ($+0.0016$), so we regard it as weak evidence of practical benefit.
+
+\textbf{Importance.} Discount dominated importance (Fig.~\ref{fig:imp}). Region carried little once discount was present, and Central also had the highest mean discount, so the regional gap may reflect discounting behaviour; we did not test this. Because Sales and Discount are algebraically linked and predictors are correlated \cite{strobl2007}, the ranking should be read as model reliance, not as causal effect.
+
+\subsection{Limitations}
+(1) One retailer's sample data over four years; the results may not generalise. (2) Dollar values are upper bounds that ignore customer response. (3) Importance and rules are associations in observational data; a controlled pilot is needed for causal claims. (4) List margin is inferred from reported Sales and Profit and assumes stable product cost. (5) The forest was untuned and a single test year was used. (6) Returns and inventory data were absent, so stock-planning use is an implication, not a tested result.
+
+\subsection{Conclusion}
+We asked where retail order lines lose money and whether a Random Forest can flag them before sale. Losses concentrated in a few deep-discount cells, and the forest classified them well but not better than a margin rule when product history and discounts were known. This suggests that discount policy relative to margin, rather than algorithm choice, matters most, with the forest most useful when discounts are unknown and as a source of readable rules. Next steps are a controlled pilot of the caps and extension to returns and inventory data.
+
+\textbf{Use of generative AI.} Generative AI (Claude, Anthropic) assisted with code drafting and text editing. The author reviewed and ran the analysis and is responsible for the content.
+
+%==================================================================
+\begin{thebibliography}{1}
+\bibitem{ailawadi2006} K.~L. Ailawadi, B.~A. Harlam, J.~C{\'e}sar, and D.~Trounce, ``Promotion profitability for a retailer: The role of promotion, brand, category, and store characteristics,'' \emph{J. Marketing Res.}, vol.~43, no.~4, pp. 518--535, 2006.
+\bibitem{srinivasan2004} S.~S. Srinivasan, K.~Pauwels, D.~M. Hanssens, and M.~G. Dekimpe, ``Do promotions benefit manufacturers, retailers, or both?'' \emph{Manage. Sci.}, vol.~50, no.~5, pp. 617--629, 2004.
+\bibitem{breiman2001} L.~Breiman, ``Random forests,'' \emph{Mach. Learn.}, vol.~45, no.~1, pp. 5--32, 2001.
+\bibitem{provost2013} F.~Provost and T.~Fawcett, \emph{Data Science for Business}. Sebastopol, CA, USA: O'Reilly Media, 2013.
+\bibitem{strobl2007} C.~Strobl, A.-L. Boulesteix, A.~Zeileis, and T.~Hothorn, ``Bias in random forest variable importance measures: Illustrations, sources and a solution,'' \emph{BMC Bioinformatics}, vol.~8, art.~25, 2007.
+\bibitem{altmann2010} A.~Altmann, L.~Tolo{\c{s}}i, O.~Sander, and T.~Lengauer, ``Permutation importance: A corrected feature importance measure,'' \emph{Bioinformatics}, vol.~26, no.~10, pp. 1340--1347, 2010.
+\bibitem{kaufman2012} S.~Kaufman, S.~Rosset, C.~Perlich, and O.~Stitelman, ``Leakage in data mining: Formulation, detection, and avoidance,'' \emph{ACM Trans. Knowl. Discov. Data}, vol.~6, no.~4, art.~15, 2012.
+\bibitem{holte1993} R.~C. Holte, ``Very simple classification rules perform well on most commonly used datasets,'' \emph{Mach. Learn.}, vol.~11, pp. 63--91, 1993.
+\bibitem{rudin2019} C.~Rudin, ``Stop explaining black box machine learning models for high stakes decisions and use interpretable models instead,'' \emph{Nat. Mach. Intell.}, vol.~1, pp. 206--215, 2019.
+\bibitem{craven1996} M.~W. Craven and J.~W. Shavlik, ``Extracting tree-structured representations of trained networks,'' in \emph{Advances in Neural Information Processing Systems 8}, 1996, pp. 24--30.
+\bibitem{ferretti} J.~Ferretti, ``Superstore Dataset,'' Kaggle. [Online]. Available: \url{https://www.kaggle.com/datasets/jacopoferretti/superstore-dataset} (accessed Nov. 30, 2026).
+\bibitem{pedregosa2011} F.~Pedregosa \emph{et al.}, ``Scikit-learn: Machine learning in Python,'' \emph{J. Mach. Learn. Res.}, vol.~12, pp. 2825--2830, 2011.
+\bibitem{saito2015} T.~Saito and M.~Rehmsmeier, ``The precision-recall plot is more informative than the ROC plot when evaluating binary classifiers on imbalanced datasets,'' \emph{PLoS ONE}, vol.~10, no.~3, art. e0118432, 2015.
+\bibitem{brier1950} G.~W. Brier, ``Verification of forecasts expressed in terms of probability,'' \emph{Mon. Weather Rev.}, vol.~78, no.~1, pp. 1--3, 1950.
+\bibitem{efron1993} B.~Efron and R.~J. Tibshirani, \emph{An Introduction to the Bootstrap}. New York, NY, USA: Chapman \& Hall, 1993.
+\end{thebibliography}
+
+\end{document}
