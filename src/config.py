@@ -4,13 +4,14 @@ import os
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data" / "raw" / "superstore.csv"
-PROC = ROOT / "data" / "processed"
+OUTPUT_ROOT = Path(os.environ.get("PIPELINE_OUTPUT_ROOT", ROOT))
+PROC = OUTPUT_ROOT / "data" / "processed"
 CLEAN = PROC / "superstore_clean.csv"
 OOF = PROC / "oof_predictions.csv"
 FIG = Path(os.environ.get("FIGURE_OUTPUT_DIR", "outputs/figures"))
 if not FIG.is_absolute():
     FIG = ROOT / FIG
-TAB = ROOT / "outputs" / "tables"
+TAB = OUTPUT_ROOT / "outputs" / "tables"
 STORY = ROOT / "outputs" / "story"
 PBI = ROOT / "powerbi"
 DOCS = ROOT / "docs"

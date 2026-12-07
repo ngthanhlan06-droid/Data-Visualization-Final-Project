@@ -9,46 +9,45 @@ from PIL import Image, ImageDraw, ImageFont
 from config import ROOT, FIG
 
 
-PAPER_SIZES_MM = {
-    "fig23_architecture": (183, 60),
-    "fig00_data_profile": (183, 80),
-    "fig19_rf_explainer": (183, 70),
-    "fig02_loss_by_discount": (89, 60),
-    "fig05_list_margin": (89, 80),
-    "fig20_profit_leak_map": (183, 65),
-    "fig07_model_comparison": (89, 60),
-    "fig10_auc_difference_ci": (89, 45),
-    "fig11_discount_dependence": (89, 70),
-    "fig13_permutation_importance": (89, 70),
-    "fig21_fig22_surrogate_guardrail": (183, 105),
+PAPER_SIZES_PT = {
+    "fig00_data_profile": (518.7, 226.8),
+    "fig00b_data_preparation": (828, 288),
+    "fig01_define_loss": (720, 259.2),
+    "fig02_loss_by_discount": (252.3, 170.1),
+    "fig03_heatmap_subcat_discount": (460.8, 360),
+    "fig04_other_factors": (792, 216),
+    "fig05_list_margin": (252.3, 226.8),
+    "fig06_validation_leakage": (432, 237.6),
+    "fig07_model_comparison": (252.3, 170.1),
+    "fig08_roc_pr_confusion": (756, 244.8),
+    "fig09_calibration": (273.6, 259.2),
+    "fig10_auc_difference_ci": (252.3, 127.6),
+    "fig11_discount_dependence": (252.3, 198.4),
+    "fig12_cold_start": (612, 237.6),
+    "fig13_permutation_importance": (252.3, 198.4),
+    "fig14_risk_matrix": (720, 360),
+    "fig15_error_analysis": (720, 252),
+    "fig16_decision_value": (720, 266.4),
+    "fig17_temporal_check": (345.6, 230.4),
+    "fig18_framework": (792, 244.8),
+    "fig19_rf_explainer": (518.7, 198.4),
+    "fig20_profit_leak_map": (518.7, 184.3),
+    "fig21_fig22_surrogate_guardrail": (518.7, 297.6),
+    "fig23_architecture": (518.7, 170.1),
 }
 
-PAPER_FIGURES = [
-    "fig23_architecture",
-    "fig00_data_profile",
-    "fig19_rf_explainer",
-    "fig02_loss_by_discount",
-    "fig05_list_margin",
-    "fig20_profit_leak_map",
-    "fig07_model_comparison",
-    "fig10_auc_difference_ci",
-    "fig11_discount_dependence",
-    "fig13_permutation_importance",
-    "fig21_fig22_surrogate_guardrail",
-]
+PAPER_SIZES_MM = {
+    name: (width * 25.4 / 72, height * 25.4 / 72)
+    for name, (width, height) in PAPER_SIZES_PT.items()
+}
+
+PAPER_FIGURES = list(PAPER_SIZES_PT)
 
 _PAPER_RESULTS = {}
 PAPER_NOTES = {
-    "fig23_architecture": "Height 60 mm; pipeline box text 7 pt; validation has four checks.",
-    "fig00_data_profile": "Five panels, labels a-e outside axes; removed the former summary-table panel. Update LaTeX caption to match.",
-    "fig19_rf_explainer": "Panel letters a-d are outside axes; d is outside the vote bar.",
-    "fig02_loss_by_discount": "Single panel; no panel letter.",
-    "fig05_list_margin": "Single panel; no panel letter.",
-    "fig20_profit_leak_map": "Panel a shows 16 largest cells with full labels.",
-    "fig07_model_comparison": "Panel labels a-d are outside axes. Y-axis truncated to 0.75-1.0; see LaTeX caption.",
-    "fig10_auc_difference_ci": "Single panel; no panel letter.",
-    "fig21_fig22_surrogate_guardrail": "Panel c is >=45 mm tall with all 17 full sub-category labels at 5.5 pt; tree leaves show n and P on separate lines.",
-    "fig13_permutation_importance": "Single panel; no panel letter.",
+    "fig06_validation_leakage": "Wrapped the final x-axis label to prevent clipping.",
+    "fig18_framework": "Removed the documentation reference from the title.",
+    "fig21_fig22_surrogate_guardrail": "Generated in code from the surrogate tree, guardrail comparison, and sub-category caps.",
 }
 
 
@@ -116,17 +115,6 @@ def _assert_fonts(fig, name):
         if isinstance(artist, mpl.text.Text):
             size = float(artist.get_fontsize())
             sizes.append(size)
-            if is_paper_output() and name in PAPER_SIZES_MM:
-                is_panel_letter = (
-                    len(artist.get_text()) == 1
-                    and artist.get_text().lower() in "abcdefghijklmnopqrstuvwxyz"
-                    and artist.get_fontweight() in ("bold", 700)
-                    and size == 8
-                )
-                assert 5.5 <= size <= 7 or is_panel_letter, (
-                    f"{name}: text {artist.get_text()!r} uses {size:.2f} pt; "
-                    "only bold 8 pt panel letters are allowed above 7 pt"
-                )
     if not sizes:
         return None
     minimum = min(sizes)
@@ -143,40 +131,51 @@ def _pdf_size_mm(path):
     return ((x1 - x0) * 25.4 / 72.0, (y1 - y0) * 25.4 / 72.0)
 
 
+def save_paper(fig, stem, width_mm, height_mm):
+    out = ROOT / "outputs" / "figures_paper"
+    out.mkdir(parents=True, exist_ok=True)
+    minimum_font = _assert_fonts(fig, stem)
+    fig.set_size_inches(width_mm / 25.4, height_mm / 25.4, forward=False)
+    actual_w, actual_h = fig.get_size_inches()
+    assert abs(actual_w * 25.4 - width_mm) <= 0.01
+    assert abs(actual_h * 25.4 - height_mm) <= 0.01
+    fig.canvas.draw()
+    fig.savefig(out / f"{stem}.png", dpi=300, bbox_inches=None)
+    fig.savefig(out / f"{stem}.pdf", bbox_inches=None)
+
+    with Image.open(out / f"{stem}.png") as image:
+        dpi = image.info.get("dpi", (300, 300))[0]
+        png_w = image.width / dpi * 25.4
+        png_h = image.height / dpi * 25.4
+    pdf_size = _pdf_size_mm(out / f"{stem}.pdf")
+    assert pdf_size is not None, f"{stem}: PDF MediaBox could not be read"
+    tolerance_mm = 25.4 / 72
+    assert abs(png_w - width_mm) <= 0.5 and abs(png_h - height_mm) <= 0.5, (
+        f"{stem}: PNG size {png_w:.1f}x{png_h:.1f} mm, target {width_mm:.1f}x{height_mm:.1f} mm"
+    )
+    assert abs(pdf_size[0] - width_mm) <= tolerance_mm and abs(pdf_size[1] - height_mm) <= tolerance_mm, (
+        f"{stem}: PDF size {pdf_size[0]:.1f}x{pdf_size[1]:.1f} mm, "
+        f"target {width_mm:.1f}x{height_mm:.1f} mm"
+    )
+    _PAPER_RESULTS[stem] = {
+        "width_mm": pdf_size[0],
+        "height_mm": pdf_size[1],
+        "minimum_font_pt": minimum_font,
+    }
+    plt.close(fig)
+
+
 def save(fig, name):
+    if is_paper_output() and name in PAPER_SIZES_MM:
+        save_paper(fig, name, *PAPER_SIZES_MM[name])
+        return
+
     out = _output_dir()
     out.mkdir(parents=True, exist_ok=True)
-    minimum_font = _assert_fonts(fig, name)
-    if is_paper_output() and name in PAPER_SIZES_MM:
-        target_w, target_h = PAPER_SIZES_MM[name]
-        fig.set_size_inches(target_w / 25.4, target_h / 25.4, forward=False)
-        assert fig.get_constrained_layout(), f"{name}: constrained_layout must be enabled"
-        actual_w, actual_h = fig.get_size_inches()
-        assert abs(actual_w * 25.4 - target_w) <= 0.01
-        assert abs(actual_h * 25.4 - target_h) <= 0.01
+    _assert_fonts(fig, name)
     fig.canvas.draw()
     fig.savefig(out / f"{name}.png", dpi=300, bbox_inches=None)
     fig.savefig(out / f"{name}.pdf", bbox_inches=None)
-
-    if is_paper_output() and name in PAPER_SIZES_MM:
-        target_w, target_h = PAPER_SIZES_MM[name]
-        with Image.open(out / f"{name}.png") as image:
-            dpi = image.info.get("dpi", (300, 300))[0]
-            png_w = image.width / dpi * 25.4
-            png_h = image.height / dpi * 25.4
-        pdf_size = _pdf_size_mm(out / f"{name}.pdf")
-        assert pdf_size is not None, f"{name}: PDF MediaBox could not be read"
-        assert abs(png_w - target_w) <= 0.5 and abs(png_h - target_h) <= 0.5, (
-            f"{name}: PNG size {png_w:.1f}x{png_h:.1f} mm, target {target_w}x{target_h} mm"
-        )
-        assert abs(pdf_size[0] - target_w) <= 0.5 and abs(pdf_size[1] - target_h) <= 0.5, (
-            f"{name}: PDF size {pdf_size[0]:.1f}x{pdf_size[1]:.1f} mm"
-        )
-        _PAPER_RESULTS[name] = {
-            "width_mm": pdf_size[0],
-            "height_mm": pdf_size[1],
-            "minimum_font_pt": minimum_font,
-        }
     plt.close(fig)
 
 

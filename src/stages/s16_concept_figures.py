@@ -22,7 +22,7 @@ def framework():
         ax.add_patch(FancyArrowPatch((x, 1.85), (x + 0.28, 1.85), arrowstyle="-|>", mutation_scale=14, color="k"))
     ax.text(5.5, 0.55, "Inputs known at planning time: product, quantity, list price, planned discount, region, segment, month.   "
             "Never in X: Profit, ProfitMargin, ListMargin.", ha="center", fontsize=8, color=C_LOSS)
-    ax.text(5.5, 3.05, "Each step raises the next question (see docs/PROBLEM_FLOW.md)", ha="center", fontsize=10)
+    ax.text(5.5, 3.05, "Each step raises the next question", ha="center", fontsize=10)
     save(fig, "fig18_framework")
 
 

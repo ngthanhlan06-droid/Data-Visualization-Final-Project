@@ -41,11 +41,16 @@ def run():
 
     fig, ax = plt.subplots(figsize=(6, 3.3))
     cols_ = [C_NEUTRAL, C_PROFIT, C_LOSS]
-    ax.bar(res.scenario, res.AUC, yerr=res.AUC_sd, color=cols_, capsize=3)
+    labels = [
+        "Random row split",
+        "Grouped by Order ID",
+        "Grouped + leaky\nProfitMargin",
+    ]
+    ax.bar(labels, res.AUC, yerr=res.AUC_sd, color=cols_, capsize=3)
     for i, v in enumerate(res.AUC):
         ax.text(i, v + 0.012, f"{v:.3f}", ha="center", fontsize=9)
     ax.set(ylim=(0.5, 1.06), ylabel="ROC-AUC (mean ± SD, 5 folds)", title="Validation design and a deliberate leak")
-    plt.setp(ax.get_xticklabels(), rotation=12, ha="right", fontsize=8)
+    plt.setp(ax.get_xticklabels(), ha="center", fontsize=7)
     save(fig, "fig06_validation_leakage")
     d = res.AUC[0] - res.AUC[1]
     note = ("chênh lệch không đáng kể, nhưng vẫn giữ chia theo nhóm để tránh nghi ngờ rò rỉ giữa các dòng cùng đơn"
